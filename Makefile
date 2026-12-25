@@ -5,7 +5,7 @@ CPPFLAGS := -Iinclude -D_POSIX_C_SOURCE=200809L
 
 TARGET := objhakr
 
-SOURCES := src/main.c src/elf.c
+SOURCES := src/main.c src/elf.c src/rebuild.c src/text.c
 OBJECTS := $(SOURCES:.c=.o)
 
 .PHONY: all clean

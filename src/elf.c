@@ -362,6 +362,11 @@ int objhakr_extract_file(const char *input, const char *output)
 
     ret = extract_elf(data, (size_t)file_length, output_path);
 
+    if (ret == 0) {
+        if (objhakr_extract_text(input, output_path) != 0)
+            ret = -1;
+    }
+
     free(base);
     free(data);
 

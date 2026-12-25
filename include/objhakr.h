@@ -10,6 +10,8 @@
 
 #define OBJHAKR_VERSION "0.2.0"
 
+#include <stddef.h>
+
 enum objhakr_mode {
     OBJHAKR_EXTRACT,
     OBJHAKR_REBUILD
@@ -27,5 +29,12 @@ void objhakr_print_version(void);
 void objhakr_print_help(void);
 
 int objhakr_extract_file(const char *input, const char *output);
+int objhakr_rebuild_file(const char *input_dir, const char *output);
+
+int objhakr_extract_text(const char *input, const char *output_dir);
+
+int objhakr_apply_text_edits(const char *input_dir,
+                             unsigned char *binary,
+                             size_t binary_size);
 
 #endif

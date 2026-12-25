@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * ObjHakr - Main
+ * ObjHakr - Binary Resource Extraction and Rebuilding
  *
  * Copyright (C) CookieOS Developers
  */
 
+#include <objhakr.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include <objhakr.h>
 
 void objhakr_print_version(void)
 {
@@ -18,128 +18,122 @@ void objhakr_print_version(void)
 
 void objhakr_print_help(void)
 {
-    printf("ObjHakr - Binary Resource Extraction and Rebuilding\n\n");
-
-    printf("Usage:\n");
-    printf("  objhakr inputfile(s) -o outputdir\n");
-    printf("  objhakr --rebuild -i inputdir -o outputbinary\n\n");
-
-    printf("Options:\n");
-    printf("  -o PATH       Output directory or binary\n");
-    printf("  -i PATH       Input directory for rebuilding\n");
-    printf("  --rebuild     Rebuild a binary\n");
-    printf("  --version     Display version\n");
-    printf("  --help        Display help\n");
+    printf(
+        "ObjHakr - Binary Resource Extraction and Rebuilding\n"
+        "\n"
+        "Usage:\n"
+        "  objhakr [options] inputfile(s)\n"
+        "  objhakr --rebuild -i inputdir -o outputbinary\n"
+        "\n"
+        "Options:\n"
+        "  -o <directory>    Output directory for extraction\n"
+        "  -i <directory>    Input directory for rebuilding\n"
+        "  --rebuild         Rebuild a binary\n"
+        "  --version         Display version information\n"
+        "  --help            Display this help message\n"
+    );
 }
 
-static int parse_args(int argc, char **argv,
-                      struct objhakr_args *args)
+int main(int argc, char **argv)
 {
-    args->mode = OBJHAKR_EXTRACT;
-    args->input_count = 0;
-    args->input_dir = NULL;
-    args->output = NULL;
-    args->input_files = calloc(argc, sizeof(char *));
+    struct objhakr_args args = {
+        .mode = OBJHAKR_EXTRACT,
+        .input_files = NULL,
+        .input_count = 0,
+        .input_dir = NULL,
+        .output = NULL
+    };
 
-    if (!args->input_files)
-        return -1;
+    int result = EXIT_SUCCESS;
+
+    args.input_files = calloc((size_t)argc, sizeof(char *));
+
+    if (!args.input_files) {
+        fprintf(stderr, "ObjHakr: Out of memory\n");
+        return EXIT_FAILURE;
+    }
 
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--help")) {
+        if (strcmp(argv[i], "--help") == 0) {
             objhakr_print_help();
-            free(args->input_files);
-            exit(EXIT_SUCCESS);
+            free(args.input_files);
+            return EXIT_SUCCESS;
         }
 
-        if (!strcmp(argv[i], "--version")) {
+        if (strcmp(argv[i], "--version") == 0) {
             objhakr_print_version();
-            free(args->input_files);
-            exit(EXIT_SUCCESS);
+            free(args.input_files);
+            return EXIT_SUCCESS;
         }
 
-        if (!strcmp(argv[i], "--rebuild")) {
-            args->mode = OBJHAKR_REBUILD;
+        if (strcmp(argv[i], "--rebuild") == 0) {
+            args.mode = OBJHAKR_REBUILD;
             continue;
         }
 
-        if (!strcmp(argv[i], "-o") ||
-            !strcmp(argv[i], "-i")) {
-            int is_output = !strcmp(argv[i], "-o");
+        if (strcmp(argv[i], "-o") == 0 ||
+            strcmp(argv[i], "-i") == 0) {
+            int is_output = strcmp(argv[i], "-o") == 0;
 
-            if (++i >= argc) {
-                fprintf(stderr, "ObjHakr: Missing option argument\n");
-                return -1;
+            if (i + 1 >= argc) {
+                fprintf(stderr, "ObjHakr: %s requires an argument\n",
+                        argv[i]);
+                free(args.input_files);
+                return EXIT_FAILURE;
             }
 
             if (is_output)
-                args->output = argv[i];
+                args.output = argv[++i];
             else
-                args->input_dir = argv[i];
+                args.input_dir = argv[++i];
 
             continue;
         }
 
         if (argv[i][0] == '-') {
             fprintf(stderr, "ObjHakr: Unknown option: %s\n", argv[i]);
-            return -1;
+            free(args.input_files);
+            return EXIT_FAILURE;
         }
 
-        args->input_files[args->input_count++] = argv[i];
+        args.input_files[args.input_count++] = argv[i];
     }
 
-    if (!args->output) {
-        fprintf(stderr, "ObjHakr: Output path is required\n");
-        return -1;
+    if (args.mode == OBJHAKR_REBUILD) {
+        if (!args.input_dir || !args.output) {
+            fprintf(stderr,
+                    "ObjHakr: Rebuilding requires -i and -o\n");
+            free(args.input_files);
+            return EXIT_FAILURE;
+        }
+
+        printf("ObjHakr: Rebuilding from %s\n", args.input_dir);
+
+        if (objhakr_rebuild_file(args.input_dir, args.output))
+            result = EXIT_FAILURE;
+
+        free(args.input_files);
+        return result;
     }
 
-    if (args->mode == OBJHAKR_EXTRACT && !args->input_count) {
-        fprintf(stderr, "ObjHakr: No input files specified\n");
-        return -1;
-    }
-
-    if (args->mode == OBJHAKR_REBUILD && !args->input_dir) {
-        fprintf(stderr, "ObjHakr: Input directory is required\n");
-        return -1;
-    }
-
-    if (args->mode == OBJHAKR_REBUILD && args->input_count) {
-        fprintf(stderr, "ObjHakr: Unexpected input files in rebuild mode\n");
-        return -1;
-    }
-
-    return 0;
-}
-
-int main(int argc, char **argv)
-{
-    struct objhakr_args args;
-    int result = EXIT_SUCCESS;
-
-    if (argc < 2) {
-        objhakr_print_help();
-        return EXIT_FAILURE;
-    }
-
-    if (parse_args(argc, argv, &args)) {
+    if (!args.output) {
+        fprintf(stderr,
+                "ObjHakr: Extraction requires an output directory (-o)\n");
         free(args.input_files);
         return EXIT_FAILURE;
     }
 
-    if (args.mode == OBJHAKR_EXTRACT) {
-        for (int i = 0; i < args.input_count; i++) {
-            printf("ObjHakr: Extracting %s\n", args.input_files[i]);
+    if (args.input_count == 0) {
+        fprintf(stderr, "ObjHakr: No input files specified\n");
+        free(args.input_files);
+        return EXIT_FAILURE;
+    }
 
-            if (objhakr_extract_file(args.input_files[i],
-                                     args.output)) {
-                fprintf(stderr, "ObjHakr: Extraction failed: %s\n",
-                        args.input_files[i]);
-                result = EXIT_FAILURE;
-            }
-        }
-    } else {
-        fprintf(stderr,
-                "ObjHakr: Rebuilding is not implemented yet\n");
-        result = EXIT_FAILURE;
+    for (int i = 0; i < args.input_count; i++) {
+        printf("ObjHakr: Extracting %s\n", args.input_files[i]);
+
+        if (objhakr_extract_file(args.input_files[i], args.output))
+            result = EXIT_FAILURE;
     }
 
     free(args.input_files);
