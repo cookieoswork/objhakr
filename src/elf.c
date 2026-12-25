@@ -30,8 +30,15 @@ static int valid_range(uint64_t offset, uint64_t size, size_t file_size)
 
 static int make_directory(const char *path)
 {
-    if (mkdir(path, 0755) == 0 || errno == EEXIST)
+    if (mkdir(path, 0755) == 0)
         return 0;
+
+    if (errno == EEXIST) {
+        struct stat st;
+
+        if (stat(path, &st) == 0 && S_ISDIR(st.st_mode))
+            return 0;
+    }
 
     perror(path);
     return -1;
@@ -41,16 +48,10 @@ static int write_data(const char *path, const void *data, size_t size)
 {
     FILE *file = fopen(path, "wb");
 
-    if (make_directory(output)) {
-        fclose(file);
-        return -1;
-    }
-
     if (!file) {
         perror(path);
         return -1;
     }
-    
 
     if (size && fwrite(data, 1, size, file) != size) {
         perror(path);
@@ -89,8 +90,10 @@ static int extract_elf(const unsigned char *data, size_t file_size,
     char path[PATH_MAX];
 
     if (file_size < EI_NIDENT ||
-        memcmp(data, ELFMAG, SELFMAG) != 0)
+        memcmp(data, ELFMAG, SELFMAG) != 0) {
+        fprintf(stderr, "ObjHakr: Not an ELF file\n");
         return -1;
+    }
 
     if (data[EI_DATA] != ELFDATA2LSB) {
         fprintf(stderr, "ObjHakr: Only little-endian ELF is supported\n");
@@ -281,6 +284,13 @@ static int extract_elf(const unsigned char *data, size_t file_size,
                 sections[i].type == SHT_NOBITS ? "-" : section_file);
     }
 
+    if (fclose(manifest) != 0) {
+        manifest = NULL;
+        perror("ObjHakr: Closing manifest");
+        goto out;
+    }
+
+    manifest = NULL;
     ret = 0;
 
 out:
@@ -293,12 +303,12 @@ out:
 
 int objhakr_extract_file(const char *input, const char *output)
 {
-    FILE *file;
+    FILE *file = NULL;
     unsigned char *data = NULL;
     long file_length;
-    char *base;
+    char *base = NULL;
     char output_path[PATH_MAX];
-    int ret;
+    int ret = -1;
 
     file = fopen(input, "rb");
 
@@ -312,7 +322,8 @@ int objhakr_extract_file(const char *input, const char *output)
 
     file_length = ftell(file);
 
-    if (file_length < 0 || fseek(file, 0, SEEK_SET) != 0)
+    if (file_length < 0 ||
+        fseek(file, 0, SEEK_SET) != 0)
         goto fail;
 
     data = malloc(file_length ? (size_t)file_length : 1);
@@ -320,11 +331,19 @@ int objhakr_extract_file(const char *input, const char *output)
     if (!data)
         goto fail;
 
-    if (fread(data, 1, file_length, file) != (size_t)file_length)
+    if (fread(data, 1, (size_t)file_length, file) !=
+        (size_t)file_length)
         goto fail;
 
-    fclose(file);
+    if (fclose(file) != 0) {
+        file = NULL;
+        goto fail;
+    }
+
     file = NULL;
+
+    if (make_directory(output))
+        goto fail;
 
     base = get_basename(input);
 
@@ -336,25 +355,25 @@ int objhakr_extract_file(const char *input, const char *output)
             *p = '_';
     }
 
-    if (snprintf(output_path, sizeof(output_path), "%s/%s.objhakr",
-                 output, base) >= (int)sizeof(output_path)) {
-        free(base);
-        free(data);
-        return -1;
-    }
-
-    free(base);
+    if (snprintf(output_path, sizeof(output_path),
+                 "%s/%s.objhakr", output, base) >=
+        (int)sizeof(output_path))
+        goto fail;
 
     ret = extract_elf(data, (size_t)file_length, output_path);
 
+    free(base);
     free(data);
+
     return ret;
 
 fail:
     if (file)
         fclose(file);
 
+    free(base);
     free(data);
-    fprintf(stderr, "ObjHakr: Failed to read %s\n", input);
+
+    fprintf(stderr, "ObjHakr: Failed to process %s\n", input);
     return -1;
 }
